@@ -1,0 +1,1403 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admire Sign & Display - Tracker</title>
+    
+    <!-- 1. Tailwind CSS for Styling -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- 2. ExcelJS for .xlsx processing -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
+    
+    <!-- 3. React and ReactDOM via CDN -->
+    <script type="importmap">
+    {
+      "imports": {
+        "react": "https://esm.sh/react@18.2.0",
+        "react-dom/client": "https://esm.sh/react-dom@18.2.0/client",
+        "lucide-react": "https://esm.sh/lucide-react@0.263.1",
+        "firebase/app": "https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js",
+        "firebase/auth": "https://www.gstatic.com/firebasejs/10.7.1/firebase-auth.js",
+        "firebase/firestore": "https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js",
+        "firebase/storage": "https://www.gstatic.com/firebasejs/10.7.1/firebase-storage.js"
+      }
+    }
+    </script>
+    
+    <!-- 4. Babel for compiling JSX in the browser -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    
+    <style>
+        /* Custom scrollbar for better look */
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f1f1; 
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #c1c1c1; 
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #a8a8a8; 
+        }
+
+        /* PRINT STYLES FOR REPORT */
+        @media print {
+            @page {
+                size: A4 landscape; 
+                margin: 5mm; 
+            }
+            .no-print {
+                display: none !important;
+            }
+            .page-break {
+                break-inside: avoid;
+                page-break-inside: avoid;
+            }
+            body {
+                background: white;
+                font-size: 11px; 
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+            }
+            #root {
+                width: 100%;
+            }
+            .print-full-width {
+                width: 100% !important;
+                max-width: none !important;
+                padding: 0 !important;
+                margin: 0 !important;
+            }
+            /* Tighten gaps for print */
+            .gap-2 { gap: 0.4rem !important; }
+            .gap-1 { gap: 0.2rem !important; }
+            .p-3 { padding: 0.5rem !important; }
+            .p-2 { padding: 0.25rem !important; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <div id="root"></div>
+
+    <!-- MAIN APPLICATION CODE -->
+    <script type="text/babel" data-type="module">
+        import React, { useState, useEffect, useMemo, useRef } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { initializeApp } from 'firebase/app';
+        import { 
+            getAuth, 
+            signInWithCustomToken, 
+            signInAnonymously, 
+            onAuthStateChanged, 
+            signOut 
+        } from 'firebase/auth';
+        import { 
+            getFirestore, 
+            collection, 
+            addDoc, 
+            updateDoc, 
+            deleteDoc,
+            doc, 
+            query, 
+            where,
+            getDocs,
+            getDoc,
+            onSnapshot, 
+            serverTimestamp,
+            writeBatch,
+            setDoc
+        } from 'firebase/firestore';
+        import { 
+            getStorage, 
+            ref, 
+            uploadBytes, 
+            getDownloadURL 
+        } from 'firebase/storage';
+        import { 
+            Camera, Upload, CheckCircle, XCircle, MessageSquare, Database, Users, 
+            MapPin, Search, Plus, FileText, AlertCircle, ChevronRight, Filter, 
+            Menu, X, Trash2, AlertTriangle, RefreshCw, ZoomIn, Printer, 
+            ArrowUpDown, ArrowUp, ArrowDown, LogOut, UserCog, User, Lock, Shield,
+            FileSpreadsheet, Download, Folder, FolderPlus, Edit2, FolderCog, Save,
+            Image, Check, FileCode, Layers, HelpCircle, BookOpen, Settings, Eye, EyeOff
+        } from 'lucide-react';
+
+        // --- FIREBASE CONFIGURATION ---
+        const firebaseConfig = {
+            apiKey: "AIzaSyBE_kVYsPeb888XeoF59VS8toVNauDm8ig",
+            authDomain: "report-b7071.firebaseapp.com",
+            projectId: "report-b7071",
+            storageBucket: "report-b7071.firebasestorage.app",
+            messagingSenderId: "714626147482",
+            appId: "1:714626147482:web:3f11a93d998debd4602b23",
+            measurementId: "G-SJXPSS6H5F"
+        };
+
+        const app = initializeApp(firebaseConfig);
+        const auth = getAuth(app);
+        const db = getFirestore(app);
+        const storage = getStorage(app);
+        
+        // --- HELPER COMPONENTS ---
+
+        const StatusBadge = ({ status, minimal = false }) => {
+            const styles = {
+                'Pending': 'bg-gray-100 text-gray-800 border-gray-200',
+                'In Production': 'bg-blue-100 text-blue-800 border-blue-200',
+                'Ready for Dispatch': 'bg-purple-100 text-purple-800 border-purple-200',
+                'Installed': 'bg-yellow-100 text-yellow-800 border-yellow-200',
+                'Verified': 'bg-green-100 text-green-800 border-green-200',
+                'Rejected': 'bg-red-100 text-red-800 border-red-200',
+            };
+            
+            const baseClass = minimal 
+                ? "px-1 text-[8px] font-semibold uppercase tracking-tight bg-opacity-50 border-0" 
+                : "px-1.5 py-0.5 rounded text-[9px] font-bold border";
+
+            return (
+                <span className={`${baseClass} whitespace-nowrap rounded ${styles[status] || styles['Pending']}`}>
+                {status}
+                </span>
+            );
+        };
+
+        const ImageUploader = ({ label, path, onUpload, disabled, stages = [] }) => {
+            const [uploading, setUploading] = useState(false);
+            const [selectedStage, setSelectedStage] = useState(stages.length > 0 ? stages[0] : '');
+
+            useEffect(() => {
+                if (stages.length > 0 && !selectedStage) {
+                    setSelectedStage(stages[0]);
+                }
+            }, [stages]);
+
+            const handleFileChange = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                
+                if (stages.length > 0 && !selectedStage) {
+                    alert("Please select a stage first.");
+                    return;
+                }
+
+                setUploading(true);
+                try {
+                    const storageRef = ref(storage, `${path}/${Date.now()}_${file.name}`);
+                    const snapshot = await uploadBytes(storageRef, file);
+                    const downloadURL = await getDownloadURL(snapshot.ref);
+                    onUpload(downloadURL, selectedStage); 
+                } catch (error) {
+                    console.error("Upload failed", error);
+                    alert("Upload failed. Please check connection.");
+                } finally {
+                    setUploading(false);
+                    e.target.value = ''; 
+                }
+            };
+
+            return (
+                <div className="mt-2">
+                    <label className="block text-sm font-medium text-gray-700 mb-1">{label}</label>
+                    {stages && stages.length > 0 && (
+                        <div className="mb-2">
+                            <select 
+                                className="w-full text-xs border-gray-300 rounded border p-1.5 bg-gray-50"
+                                value={selectedStage}
+                                onChange={(e) => setSelectedStage(e.target.value)}
+                                disabled={disabled || uploading}
+                            >
+                                <option value="" disabled>Select Stage</option>
+                                {stages.map((s, i) => <option key={i} value={s}>{s}</option>)}
+                            </select>
+                        </div>
+                    )}
+
+                    <div className="flex items-center gap-2">
+                        <label className={`flex w-full items-center justify-center px-4 py-2 border border-gray-300 rounded-md shadow-sm text-sm font-medium text-gray-700 bg-white hover:bg-gray-50 cursor-pointer transition-all ${disabled ? 'opacity-50 pointer-events-none' : 'hover:border-blue-400'}`}>
+                        {uploading ? (
+                            <span className="flex items-center gap-2 text-blue-600">
+                                <RefreshCw className="w-4 h-4 animate-spin" /> Uploading...
+                            </span>
+                        ) : (
+                            <>
+                            <Camera className="w-4 h-4 mr-2" />
+                            Capture / Upload
+                            </>
+                        )}
+                        <input type="file" className="hidden" accept="image/*" onChange={handleFileChange} disabled={disabled || uploading} />
+                        </label>
+                    </div>
+                </div>
+            );
+        };
+
+        // --- AUTH & ADMIN COMPONENTS ---
+
+        const LoginScreen = ({ onLogin }) => {
+            const [username, setUsername] = useState('');
+            const [password, setPassword] = useState('');
+            const [error, setError] = useState('');
+            const [loading, setLoading] = useState(false);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                setLoading(true);
+                setError('');
+
+                try {
+                    const usersRef = collection(db, 'app_users');
+                    const snapshot = await getDocs(usersRef);
+                    
+                    if (snapshot.empty && username === 'admin' && password === 'admin123') {
+                        const newAdmin = {
+                            username: 'admin',
+                            password: 'admin123',
+                            roles: ['Admin'],
+                            name: 'System Admin'
+                        };
+                        await addDoc(usersRef, newAdmin);
+                        localStorage.setItem('admire_user', JSON.stringify({ id: 'init_admin', ...newAdmin }));
+                        onLogin(newAdmin);
+                        return;
+                    }
+
+                    const q = query(usersRef, where('username', '==', username));
+                    const querySnapshot = await getDocs(q);
+                    
+                    if (!querySnapshot.empty) {
+                        const userData = querySnapshot.docs[0].data();
+                        if (userData.password === password) {
+                            const userObj = { id: querySnapshot.docs[0].id, ...userData };
+                            localStorage.setItem('admire_user', JSON.stringify(userObj));
+                            onLogin(userObj);
+                        } else {
+                            setError('Invalid password');
+                        }
+                    } else {
+                        setError('User not found');
+                    }
+                } catch (err) {
+                    console.error("Login error", err);
+                    setError('Connection failed. Please try again.');
+                } finally {
+                    setLoading(false);
+                }
+            };
+
+            return (
+                <div className="min-h-screen bg-slate-100 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-xl p-8 w-full max-w-md">
+                        <div className="text-center mb-8">
+                            <div className="inline-flex items-center justify-center w-16 h-16 rounded-full bg-blue-100 text-blue-600 mb-4">
+                                <Database className="w-8 h-8" />
+                            </div>
+                            <h1 className="text-2xl font-bold text-slate-800">Admire Sign Tracker</h1>
+                            <p className="text-slate-500">Please sign in to continue</p>
+                        </div>
+
+                        {error && (
+                            <div className="bg-red-50 text-red-600 p-3 rounded-lg mb-4 text-sm flex items-center gap-2">
+                                <AlertCircle className="w-4 h-4" /> {error}
+                            </div>
+                        )}
+
+                        <form onSubmit={handleSubmit} className="space-y-4">
+                            <div>
+                                <label className="block text-sm font-medium text-slate-700 mb-1">Username</label>
+                                <div className="relative">
+                                    <User className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                                    <input 
+                                        type="text" 
+                                        required
+                                        className="pl-10 w-full border border-gray-300 rounded-lg py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                        placeholder="Enter your ID"
+                                        value={username}
+                                        onChange={e => setUsername(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                            <div>
+                                <label className="block text-sm font-medium text-slate-700 mb-1">Password</label>
+                                <div className="relative">
+                                    <Lock className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-gray-400" />
+                                    <input 
+                                        type="password" 
+                                        required
+                                        className="pl-10 w-full border border-gray-300 rounded-lg py-2 focus:ring-2 focus:ring-blue-500 focus:border-blue-500"
+                                        placeholder="••••••••"
+                                        value={password}
+                                        onChange={e => setPassword(e.target.value)}
+                                    />
+                                </div>
+                            </div>
+                            <button 
+                                type="submit" 
+                                disabled={loading}
+                                className="w-full bg-blue-600 text-white py-2.5 rounded-lg font-medium hover:bg-blue-700 transition-colors disabled:opacity-50"
+                            >
+                                {loading ? 'Signing In...' : 'Sign In'}
+                            </button>
+                        </form>
+                    </div>
+                </div>
+            );
+        };
+
+        const UserManual = ({ onClose, role }) => {
+            const isAdmin = role.includes('Admin');
+            const isFactory = role.includes('Factory');
+            const isSite = role.includes('Site');
+
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col animate-in fade-in zoom-in duration-300">
+                        <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+                            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2">
+                                <BookOpen className="w-6 h-6 text-blue-600" /> User Manual
+                            </h2>
+                            <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button>
+                        </div>
+                        <div className="p-6 overflow-y-auto prose prose-sm max-w-none text-gray-700">
+                            <div className="mb-8">
+                                <h3 className="text-lg font-bold text-slate-900 mb-2 flex items-center gap-2">
+                                    <Database className="w-4 h-4" /> Getting Started
+                                </h3>
+                                <p>Welcome to the Admire Sign Tracker. This system helps track signage projects from design to installation.</p>
+                            </div>
+                            {isAdmin && (
+                                <div className="mb-8 bg-blue-50 p-4 rounded-lg border border-blue-100">
+                                    <h3 className="text-lg font-bold text-blue-900 mb-2 flex items-center gap-2">
+                                        <Shield className="w-4 h-4" /> Admin Controls
+                                    </h3>
+                                    <p>As an admin, you can manage projects, users, stages, and upload company branding.</p>
+                                </div>
+                            )}
+                        </div>
+                        <div className="p-4 border-t bg-gray-50 flex justify-end">
+                            <button onClick={onClose} className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 font-medium">Got it!</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const StageManager = ({ onClose, currentStages, onSave }) => {
+            const [factoryStages, setFactoryStages] = useState(currentStages?.factory || []);
+            const [siteStages, setSiteStages] = useState(currentStages?.site || []);
+            const [newFactory, setNewFactory] = useState('');
+            const [newSite, setNewSite] = useState('');
+
+            const handleSave = async () => {
+                await setDoc(doc(db, 'settings', 'stages'), { factory: factoryStages, site: siteStages });
+                onSave({ factory: factoryStages, site: siteStages });
+                onClose();
+            };
+
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col">
+                        <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+                            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><Layers className="w-6 h-6 text-blue-600" /> Manage Process Stages</h2>
+                            <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button>
+                        </div>
+                        <div className="flex-1 overflow-auto p-6 grid grid-cols-1 md:grid-cols-2 gap-8">
+                            <div className="bg-orange-50 p-4 rounded-lg border border-orange-100">
+                                <h3 className="font-bold text-orange-900 mb-4 flex items-center gap-2"><Users className="w-4 h-4" /> Factory Stages</h3>
+                                <ul className="space-y-2 mb-4">
+                                    {factoryStages.map((s, i) => (
+                                        <li key={i} className="flex justify-between items-center bg-white px-3 py-2 rounded shadow-sm text-sm">
+                                            {s} <button onClick={() => setFactoryStages(prev => prev.filter((_, idx) => idx !== i))} className="text-red-400 hover:text-red-600"><X className="w-4 h-4" /></button>
+                                        </li>
+                                    ))}
+                                </ul>
+                                <div className="flex gap-2">
+                                    <input className="flex-1 border rounded px-2 py-1 text-sm" placeholder="New Stage" value={newFactory} onChange={e => setNewFactory(e.target.value)} />
+                                    <button onClick={() => { if(newFactory) { setFactoryStages([...factoryStages, newFactory]); setNewFactory(''); } }} className="bg-orange-600 text-white px-3 rounded hover:bg-orange-700"><Plus className="w-4 h-4" /></button>
+                                </div>
+                            </div>
+                            <div className="bg-green-50 p-4 rounded-lg border border-green-100">
+                                <h3 className="font-bold text-green-900 mb-4 flex items-center gap-2"><MapPin className="w-4 h-4" /> Site Stages</h3>
+                                <ul className="space-y-2 mb-4">
+                                    {siteStages.map((s, i) => (
+                                        <li key={i} className="flex justify-between items-center bg-white px-3 py-2 rounded shadow-sm text-sm">
+                                            {s} <button onClick={() => setSiteStages(prev => prev.filter((_, idx) => idx !== i))} className="text-red-400 hover:text-red-600"><X className="w-4 h-4" /></button>
+                                        </li>
+                                    ))}
+                                </ul>
+                                <div className="flex gap-2">
+                                    <input className="flex-1 border rounded px-2 py-1 text-sm" placeholder="New Stage" value={newSite} onChange={e => setNewSite(e.target.value)} />
+                                    <button onClick={() => { if(newSite) { setSiteStages([...siteStages, newSite]); setNewSite(''); } }} className="bg-green-600 text-white px-3 rounded hover:bg-green-700"><Plus className="w-4 h-4" /></button>
+                                </div>
+                            </div>
+                        </div>
+                        <div className="p-4 border-t bg-gray-50 flex justify-end gap-3">
+                            <button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg">Cancel</button>
+                            <button onClick={handleSave} className="bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700 font-medium">Save Changes</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const UserManagement = ({ onClose }) => {
+            const [users, setUsers] = useState([]);
+            const [formData, setFormData] = useState({ username: '', password: '', name: '', roles: [] });
+            const [editingId, setEditingId] = useState(null);
+
+            useEffect(() => {
+                const q = query(collection(db, 'app_users'));
+                const unsubscribe = onSnapshot(q, (snapshot) => { setUsers(snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }))); });
+                return () => unsubscribe();
+            }, []);
+
+            const handleSubmit = async (e) => {
+                e.preventDefault();
+                if (formData.roles.length === 0) { alert("Please select at least one role"); return; }
+                
+                try { 
+                    if (editingId) {
+                        await updateDoc(doc(db, 'app_users', editingId), formData);
+                        setEditingId(null);
+                    } else {
+                        await addDoc(collection(db, 'app_users'), formData); 
+                    }
+                    setFormData({ username: '', password: '', name: '', roles: [] }); 
+                } catch (error) { 
+                    alert("Error: " + error.message); 
+                }
+            };
+
+            const toggleRole = (role) => { 
+                setFormData(prev => { 
+                    const roles = prev.roles.includes(role) ? prev.roles.filter(r => r !== role) : [...prev.roles, role]; 
+                    return { ...prev, roles }; 
+                }); 
+            };
+
+            const handleEdit = (user) => {
+                setFormData({
+                    username: user.username,
+                    password: user.password,
+                    name: user.name,
+                    roles: user.roles || []
+                });
+                setEditingId(user.id);
+            };
+
+            const deleteUser = async (id) => { if(confirm('Delete this user?')) { await deleteDoc(doc(db, 'app_users', id)); } };
+
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-hidden flex flex-col">
+                        <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+                            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><UserCog className="w-6 h-6 text-blue-600" /> User Management</h2>
+                            <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button>
+                        </div>
+                        <div className="flex-1 overflow-auto p-6">
+                            <div className="bg-blue-50 p-4 rounded-lg mb-8 border border-blue-100">
+                                <div className="flex justify-between items-center mb-4">
+                                    <h3 className="font-bold text-blue-900 text-sm uppercase tracking-wide">{editingId ? 'Edit User' : 'Create New User'}</h3>
+                                    {editingId && <button onClick={() => {setEditingId(null); setFormData({username:'',password:'',name:'',roles:[]})}} className="text-xs text-blue-600 hover:underline">Cancel Edit</button>}
+                                </div>
+                                <form onSubmit={handleSubmit} className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                    <input placeholder="Full Name" required className="border p-2 rounded text-sm" value={formData.name} onChange={e => setFormData({...formData, name: e.target.value})} />
+                                    <input placeholder="Login ID (Username)" required className="border p-2 rounded text-sm" value={formData.username} onChange={e => setFormData({...formData, username: e.target.value})} />
+                                    <input placeholder="Password" required type="text" className="border p-2 rounded text-sm" value={formData.password} onChange={e => setFormData({...formData, password: e.target.value})} />
+                                    <div className="flex flex-col gap-2">
+                                        <label className="text-xs font-bold text-blue-800">Assign Roles:</label>
+                                        <div className="flex flex-wrap gap-2">{['Admin', 'Factory', 'Site'].map(r => (<label key={r} className="flex items-center gap-1 text-sm bg-white px-2 py-1 rounded border border-blue-200 cursor-pointer hover:bg-blue-50"><input type="checkbox" checked={formData.roles.includes(r)} onChange={() => toggleRole(r)} /> {r}</label>))}</div>
+                                    </div>
+                                    <div className="md:col-span-2 lg:col-span-4 flex justify-end">
+                                        <button type="submit" className="bg-blue-600 text-white px-4 py-2 rounded-lg text-sm font-medium hover:bg-blue-700">{editingId ? 'Update User' : 'Create User'}</button>
+                                    </div>
+                                </form>
+                            </div>
+                            <table className="min-w-full divide-y divide-gray-200">
+                                <thead className="bg-gray-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Name</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Username</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Password</th><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Roles</th><th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Action</th></tr></thead>
+                                <tbody className="bg-white divide-y divide-gray-200">
+                                    {users.map(u => (
+                                        <tr key={u.id} className={editingId === u.id ? 'bg-blue-50' : ''}>
+                                            <td className="px-6 py-4 text-sm font-medium text-gray-900">{u.name}</td>
+                                            <td className="px-6 py-4 text-sm text-gray-500">{u.username}</td>
+                                            <td className="px-6 py-4 text-sm font-mono text-gray-400">{u.password}</td>
+                                            <td className="px-6 py-4"><div className="flex gap-1">{u.roles && u.roles.map(r => (<span key={r} className="px-2 py-0.5 rounded-full text-xs bg-slate-100 border text-slate-600">{r}</span>))}</div></td>
+                                            <td className="px-6 py-4 text-right flex justify-end gap-2">
+                                                <button onClick={() => handleEdit(u)} className="text-blue-500 hover:text-blue-700"><Edit2 className="w-4 h-4" /></button>
+                                                <button onClick={() => deleteUser(u.id)} className="text-red-500 hover:text-red-700"><Trash2 className="w-4 h-4" /></button>
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const ProjectManager = ({ onClose, projects }) => {
+            const [editId, setEditId] = useState(null); const [editName, setEditName] = useState('');
+            const handleUpdate = async (id) => { if(!editName.trim()) return; await updateDoc(doc(db, 'projects', id), { name: editName }); setEditId(null); };
+            const handleDelete = async (id, name) => { 
+                const signsRef = collection(db, 'signs'); const q = query(signsRef, where('projectId', '==', id)); const snapshot = await getDocs(q); const count = snapshot.size;
+                if (confirm(`Delete project "${name}"? This will permanently delete ALL ${count} signs associated with it.`)) { const batch = writeBatch(db); snapshot.docs.forEach((doc) => { batch.delete(doc.ref); }); batch.delete(doc(db, 'projects', id)); await batch.commit(); }
+            };
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"><div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col"><div className="p-6 border-b flex justify-between items-center bg-slate-50"><h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><FolderCog className="w-6 h-6 text-blue-600" /> Manage Projects</h2><button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button></div><div className="flex-1 overflow-auto p-6"><table className="min-w-full divide-y divide-gray-200"><thead className="bg-gray-50"><tr><th className="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase">Project Name</th><th className="px-6 py-3 text-right text-xs font-medium text-gray-500 uppercase">Actions</th></tr></thead><tbody className="bg-white divide-y divide-gray-200">{projects.map(p => (<tr key={p.id}><td className="px-6 py-4">{editId === p.id ? (<div className="flex gap-2"><input className="border rounded px-2 py-1 text-sm w-full" value={editName} onChange={(e) => setEditName(e.target.value)} /><button onClick={() => handleUpdate(p.id)} className="text-green-600 hover:text-green-800"><Save className="w-4 h-4"/></button><button onClick={() => setEditId(null)} className="text-gray-400 hover:text-gray-600"><X className="w-4 h-4"/></button></div>) : (<span className="text-sm font-medium text-gray-900">{p.name}</span>)}</td><td className="px-6 py-4 text-right flex justify-end gap-2">{editId !== p.id && (<button onClick={() => { setEditId(p.id); setEditName(p.name); }} className="text-blue-600 hover:text-blue-800 p-1 bg-blue-50 rounded"><Edit2 className="w-4 h-4" /></button>)}<button onClick={() => handleDelete(p.id, p.name)} className="text-red-600 hover:text-red-800 p-1 bg-red-50 rounded"><Trash2 className="w-4 h-4" /></button></td></tr>))}</tbody></table></div></div></div>
+            );
+        };
+
+        const SystemSettings = ({ onClose, onSave }) => {
+            const [logoUrl, setLogoUrl] = useState('');
+            const [uploading, setUploading] = useState(false);
+
+            useEffect(() => {
+                const fetchSettings = async () => {
+                    const docSnap = await getDoc(doc(db, 'settings', 'branding'));
+                    if (docSnap.exists()) {
+                        setLogoUrl(docSnap.data().logoUrl || '');
+                    }
+                };
+                fetchSettings();
+            }, []);
+
+            const handleLogoUpload = async (e) => {
+                const file = e.target.files[0];
+                if (!file) return;
+                setUploading(true);
+                try {
+                    const storageRef = ref(storage, `branding/logo_${Date.now()}`);
+                    const snapshot = await uploadBytes(storageRef, file);
+                    const url = await getDownloadURL(snapshot.ref);
+                    setLogoUrl(url);
+                    await setDoc(doc(db, 'settings', 'branding'), { logoUrl: url }, { merge: true });
+                    if(onSave) onSave(url);
+                } catch (error) {
+                    alert("Upload failed: " + error.message);
+                } finally {
+                    setUploading(false);
+                }
+            };
+
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-md">
+                        <div className="p-6 border-b flex justify-between items-center bg-slate-50">
+                            <h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><Settings className="w-6 h-6 text-gray-600" /> System Settings</h2>
+                            <button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button>
+                        </div>
+                        <div className="p-6">
+                            <h3 className="font-bold text-gray-700 mb-2">Company Logo</h3>
+                            <div className="flex flex-col items-center gap-4 p-4 border-2 border-dashed border-gray-300 rounded-lg">
+                                {logoUrl ? (
+                                    <img src={logoUrl} alt="Company Logo" className="h-16 object-contain" />
+                                ) : (
+                                    <div className="h-16 w-16 bg-gray-100 rounded-full flex items-center justify-center text-gray-400"><Image className="w-8 h-8" /></div>
+                                )}
+                                <label className="cursor-pointer bg-blue-50 text-blue-600 px-4 py-2 rounded-lg font-medium hover:bg-blue-100 transition-colors flex items-center gap-2">
+                                    {uploading ? 'Uploading...' : 'Upload Logo'}
+                                    <input type="file" className="hidden" accept="image/*" onChange={handleLogoUpload} disabled={uploading} />
+                                </label>
+                            </div>
+                            <p className="text-xs text-gray-500 mt-2 text-center">This logo will appear in the header and generated reports.</p>
+                        </div>
+                        <div className="p-4 border-t bg-gray-50 flex justify-end">
+                            <button onClick={onClose} className="bg-gray-800 text-white px-6 py-2 rounded-lg hover:bg-gray-900 font-medium">Close</button>
+                        </div>
+                    </div>
+                </div>
+            );
+        };
+
+        const BulkImageUploader = ({ onClose, currentProject, signs }) => {
+            const [files, setFiles] = useState([]); const [logs, setLogs] = useState([]); const [uploading, setUploading] = useState(false); const [progress, setProgress] = useState(0);
+            const handleFileSelection = (e) => { setFiles(Array.from(e.target.files)); setLogs([]); };
+            const processUpload = async () => {
+                setUploading(true); setLogs([]); let processed = 0; let successCount = 0;
+                const logMessage = (msg, type = 'info') => { setLogs(prev => [...prev, { msg, type }]); };
+                const signMap = new Map(); signs.forEach(s => { if (s.signNo) signMap.set(s.signNo.trim().toUpperCase(), s); });
+                for (const file of files) {
+                    const fileNameNoExt = file.name.substring(0, file.name.lastIndexOf('.')); const targetSignNo = fileNameNoExt.trim().toUpperCase(); const sign = signMap.get(targetSignNo);
+                    if (sign) { try { const storageRef = ref(storage, `signs/${Date.now()}_${file.name}`); const snapshot = await uploadBytes(storageRef, file); const url = await getDownloadURL(snapshot.ref); const newImageEntry = { url: url, uploadedBy: 'Admin', uploaderName: 'Bulk Matcher', uploadedAt: new Date().toISOString(), status: 'Approved', comments: `Matched from file: ${file.name}` }; const updatedCollection = [...(sign.artwork || []), newImageEntry]; const signRef = doc(db, 'signs', sign.id); await updateDoc(signRef, { artwork: updatedCollection, updatedAt: serverTimestamp() }); logMessage(`Matched & Uploaded: ${file.name} -> ${sign.signNo}`, 'success'); successCount++; } catch (err) { logMessage(`Error uploading ${file.name}: ${err.message}`, 'error'); } } else { logMessage(`No match found for: ${file.name} (Looking for Sign No: ${targetSignNo})`, 'warning'); }
+                    processed++; setProgress(Math.round((processed / files.length) * 100));
+                }
+                setUploading(false); alert(`Bulk process complete. ${successCount} images matched and uploaded.`);
+            };
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"><div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[80vh] overflow-hidden flex flex-col"><div className="p-6 border-b flex justify-between items-center bg-slate-50"><h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><Image className="w-6 h-6 text-purple-600" /> Bulk Image Matcher</h2><button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button></div><div className="p-6 overflow-y-auto flex-1"><div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6"><h3 className="font-bold text-blue-900 text-sm mb-2">How this works:</h3><ul className="list-disc list-inside text-xs text-blue-800 space-y-1"><li>Rename your image files to match the <strong>Sign No</strong> exactly.</li><li>Example: For Sign No <strong>GID-01</strong>, name the file <strong>GID-01.jpg</strong> or <strong>GID-01.png</strong>.</li><li>Select all images at once. The system will auto-match and upload them to the "Artwork" gallery.</li></ul></div><div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:bg-gray-50 transition-colors mb-4"><input type="file" multiple accept="image/*" onChange={handleFileSelection} className="hidden" id="bulkImgInput" disabled={uploading} /><label htmlFor="bulkImgInput" className="cursor-pointer block"><Upload className="w-10 h-10 text-gray-400 mx-auto mb-2" /><span className="text-sm text-gray-600 font-medium">{files.length > 0 ? `${files.length} files selected` : "Select Folder or Multiple Images"}</span></label></div>{uploading && (<div className="mb-4"><div className="flex justify-between text-xs mb-1 text-gray-600"><span>Processing...</span><span>{progress}%</span></div><div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-purple-600 h-2 rounded-full transition-all duration-300" style={{ width: `${progress}%` }}></div></div></div>)}{logs.length > 0 && (<div className="bg-slate-900 rounded-lg p-4 h-40 overflow-y-auto font-mono text-xs">{logs.map((l, i) => (<div key={i} className={`mb-1 ${l.type === 'success' ? 'text-green-400' : l.type === 'error' ? 'text-red-400' : 'text-yellow-400'}`}>{l.type === 'success' ? '✓' : l.type === 'error' ? '✗' : '!'} {l.msg}</div>))}</div>)}</div><div className="p-4 border-t bg-gray-50 flex justify-end gap-3"><button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg" disabled={uploading}>Cancel</button><button onClick={processUpload} disabled={uploading || files.length === 0} className="flex items-center gap-2 px-6 py-2 rounded-lg text-white font-medium bg-purple-600 hover:bg-purple-700 disabled:opacity-50">{uploading ? 'Matching...' : 'Start Matching'}</button></div></div></div>
+            );
+        };
+
+        const CsvImporter = ({ onClose, currentProject }) => {
+            const [file, setFile] = useState(null); const [previewData, setPreviewData] = useState([]); const [error, setError] = useState(null); const [uploading, setUploading] = useState(false); const [progress, setProgress] = useState(0); const [warning, setWarning] = useState(null); const [imageCount, setImageCount] = useState(0);
+            const EXPECTED_HEADERS = { 'Sign No': 'signNo', 'Station': 'station', 'Level': 'level', 'Type': 'type', 'Width': 'width', 'Height': 'height', 'Mounting': 'mounting', 'Faces': 'faces', 'Illumination': 'illuminated', 'Artwork': 'artworkImage', 'Image': 'artworkImage' };
+            const parseCSV = (text) => {
+                let cleanText = text.replace(/^\uFEFF/, ''); const lines = cleanText.split(/\r\n|\n|\r/).filter(line => line.trim() !== ''); if (lines.length < 2) return { error: "File is empty or missing headers." };
+                const firstLine = lines[0]; let delimiter = ','; if (firstLine.includes('\t')) delimiter = '\t'; else if (firstLine.includes(';') && (firstLine.match(/;/g) || []).length > (firstLine.match(/,/g) || []).length) delimiter = ';';
+                const cleanCell = (val) => { if (!val) return ''; val = val.trim(); if (val.startsWith('"') && val.endsWith('"')) val = val.slice(1, -1); return val.replace(/^"|"$/g, '').trim(); };
+                const headers = firstLine.split(delimiter).map(h => cleanCell(h)); const headerMap = {}; const missingHeaders = []; let warningMsg = null;
+                if (headers.some(h => h.toLowerCase() === 'artwork' || h.toLowerCase() === 'image')) { warningMsg = "Images cannot be imported from CSV files. Uploading plain text data only. Use 'Bulk Image Matcher' to upload images."; }
+                Object.keys(EXPECTED_HEADERS).forEach(reqHeader => { if (reqHeader === 'Artwork' || reqHeader === 'Image') return; const index = headers.findIndex(h => h.toLowerCase() === reqHeader.toLowerCase()); if (index === -1) missingHeaders.push(reqHeader); else headerMap[index] = EXPECTED_HEADERS[reqHeader]; });
+                if (missingHeaders.length > 0) return { error: `Missing required columns: ${missingHeaders.join(', ')}` };
+                const data = []; for (let i = 1; i < lines.length; i++) { const currentLine = lines[i].split(delimiter); if (currentLine.length < Object.keys(headerMap).length) continue; const rowObj = { status: 'Pending', projectId: currentProject?.id || 'legacy', artwork: [], factoryImages: [], siteImages: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() }; Object.keys(headerMap).forEach(colIndex => { const fieldKey = headerMap[colIndex]; let val = currentLine[colIndex] ? cleanCell(currentLine[colIndex]) : ''; rowObj[fieldKey] = val; }); data.push(rowObj); } return { data, warning: warningMsg };
+            };
+            const parseXLSX = async (buffer) => {
+                if (!window.ExcelJS) return { error: "ExcelJS library not loaded. Please refresh the page." };
+                try {
+                    const workbook = new window.ExcelJS.Workbook(); await workbook.xlsx.load(buffer); const worksheet = workbook.getWorksheet(1); if (!worksheet) return { error: "No worksheet found." };
+                    const headerRow = worksheet.getRow(1); const headerMap = {}; let artworkColIndex = -1;
+                    headerRow.eachCell((cell, colNumber) => { const val = cell.value ? cell.value.toString().trim() : ''; Object.keys(EXPECTED_HEADERS).forEach(reqHeader => { if (val.toLowerCase() === reqHeader.toLowerCase()) { const fieldKey = EXPECTED_HEADERS[reqHeader]; if (fieldKey === 'artworkImage') artworkColIndex = colNumber; else headerMap[colNumber] = fieldKey; } }); });
+                    const rowImageMap = {}; const images = worksheet.getImages(); images.forEach(img => { const imgRow = Math.floor(img.range.tl.nativeRow) + 1; const imgCol = Math.floor(img.range.tl.nativeCol) + 1; if (artworkColIndex === -1 || imgCol === artworkColIndex || (imgCol >= 1)) { rowImageMap[imgRow] = img.imageId; } });
+                    const data = []; let totalImages = 0;
+                    worksheet.eachRow((row, rowNumber) => { if (rowNumber === 1) return; const rowObj = { status: 'Pending', projectId: currentProject?.id || 'legacy', artwork: [], factoryImages: [], siteImages: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp() }; let hasData = false; Object.keys(headerMap).forEach(colNumber => { const fieldKey = headerMap[colNumber]; let val = row.getCell(Number(colNumber)).value; if (val && typeof val === 'object') { if (val.text) val = val.text; else if (val.result) val = val.result; } rowObj[fieldKey] = val ? val.toString().trim() : ''; if (rowObj[fieldKey]) hasData = true; }); if (rowImageMap[rowNumber]) { const img = workbook.getImage(rowImageMap[rowNumber]); rowObj._imageBuffer = img.buffer; rowObj._imageExtension = img.extension; totalImages++; hasData = true; } if (hasData) data.push(rowObj); });
+                    return { data, imageCount: totalImages };
+                } catch (err) { console.error(err); return { error: "Failed to parse Excel file: " + err.message }; }
+            };
+            const checkFileSignature = (file) => { return new Promise((resolve) => { const reader = new FileReader(); reader.onloadend = (e) => { const arr = (new Uint8Array(e.target.result)).subarray(0, 4); let header = ""; for(let i = 0; i < arr.length; i++) { header += arr[i].toString(16); } if (header.startsWith("504b")) resolve('xlsx'); else resolve('text'); }; reader.readAsArrayBuffer(file.slice(0, 4)); }); };
+            const handleFileChange = async (e) => {
+                const f = e.target.files[0]; if (!f) return; setFile(f); setError(null); setWarning(null); setPreviewData([]); setImageCount(0); setProgress(0);
+                const fileType = await checkFileSignature(f);
+                if (f.name.endsWith('.xlsx') && fileType === 'text') { setError("CRITICAL ERROR: This file is a CSV saved with an .xlsx extension. It contains NO images. Please open in Excel and use 'Save As > Excel Workbook (.xlsx)'."); return; }
+                const reader = new FileReader(); reader.onload = async (evt) => { let result; if (fileType === 'xlsx' || (f.name.endsWith('.xlsx') && fileType !== 'text')) { result = await parseXLSX(evt.target.result); } else { result = parseCSV(evt.target.result); } if (result.error) setError(result.error); else { setPreviewData(result.data); if (result.imageCount) setImageCount(result.imageCount); if (result.warning) setWarning(result.warning); } }; if (fileType === 'xlsx' || (f.name.endsWith('.xlsx') && fileType !== 'text')) { reader.readAsArrayBuffer(f); } else { reader.readAsText(f); }
+            };
+            const handleUpload = async () => {
+                setUploading(true); setProgress(0); let completed = 0;
+                try { for (const item of previewData) { const itemToSave = { ...item }; if (itemToSave._imageBuffer) { const blob = new Blob([itemToSave._imageBuffer], { type: `image/${itemToSave._imageExtension}` }); const storageRef = ref(storage, `signs/${Date.now()}_artwork.${itemToSave._imageExtension}`); const snapshot = await uploadBytes(storageRef, blob); const url = await getDownloadURL(snapshot.ref); itemToSave.artwork = [{ url: url, uploadedBy: 'Admin', uploaderName: 'Import', uploadedAt: new Date().toISOString(), status: 'Approved', comments: 'Excel Import' }]; delete itemToSave._imageBuffer; delete itemToSave._imageExtension; } await addDoc(collection(db, 'signs'), itemToSave); completed++; setProgress(Math.round((completed / previewData.length) * 100)); } alert(`Successfully imported ${previewData.length} signs.`); onClose(); } catch (err) { setError("Upload failed: " + err.message); } finally { setUploading(false); }
+            };
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"><div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col"><div className="p-6 border-b flex justify-between items-center bg-slate-50"><h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><FileSpreadsheet className="w-6 h-6 text-green-600" /> Import Data to {currentProject?.name}</h2><button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button></div><div className="p-6 overflow-y-auto"><div className="mb-6"><div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center bg-gray-50 hover:bg-gray-100 transition-colors"><input type="file" accept=".csv, .xlsx" onChange={handleFileChange} className="hidden" id="csvInput" /><label htmlFor="csvInput" className="cursor-pointer block"><Upload className="w-10 h-10 text-gray-400 mx-auto mb-2" /><span className="text-sm text-gray-600 font-medium">Click to upload .CSV or .XLSX</span><div className="text-xs text-gray-400 mt-2 space-y-1"><p>Required Columns: Sign No, Station, Level, Type, Width, Height, Mounting, Faces, Illumination</p><p className="text-blue-500 font-medium">For Images: Use .xlsx and embed images in the sheet</p></div></label></div>{file && <p className="text-sm text-center mt-2 text-gray-600 font-medium">Selected: {file.name}</p>}</div>{error && <div className="bg-red-50 text-red-700 p-4 rounded-lg mb-4 flex items-start gap-2"><AlertCircle className="w-5 h-5 flex-shrink-0 mt-0.5" /><div><p className="font-bold">Import Error</p><p className="text-sm">{error}</p></div></div>}{warning && <div className="bg-yellow-50 text-yellow-700 p-4 rounded-lg mb-4 flex items-start gap-2"><AlertTriangle className="w-5 h-5 flex-shrink-0 mt-0.5" /><div><p className="font-bold">Warning</p><p className="text-sm">{warning}</p></div></div>}{imageCount > 0 && <div className="bg-green-50 text-green-700 p-4 rounded-lg mb-4 flex items-center gap-2"><Check className="w-5 h-5" /><span className="font-bold">{imageCount} images detected!</span></div>}{uploading && <div className="mb-4"><div className="flex justify-between text-sm mb-1 text-gray-600"><span>Importing...</span><span>{progress}%</span></div><div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-blue-600 h-2 rounded-full transition-all duration-300" style={{ width: `${progress}%` }}></div></div></div>}{previewData.length > 0 && !error && !uploading && <div><div className="flex justify-between items-center mb-2"><h3 className="font-bold text-gray-700">Preview ({previewData.length} items)</h3></div><div className="border rounded-lg overflow-hidden max-h-60 overflow-y-auto"><table className="min-w-full divide-y divide-gray-200 text-xs"><thead className="bg-gray-50 sticky top-0"><tr><th className="px-3 py-2 text-left">Sign No</th><th className="px-3 py-2 text-left">Station</th><th className="px-3 py-2 text-left">Type</th><th className="px-3 py-2 text-left">Image?</th></tr></thead><tbody className="bg-white divide-y divide-gray-200">{previewData.map((row, i) => (<tr key={i}><td className="px-3 py-2 font-medium">{row.signNo}</td><td className="px-3 py-2">{row.station}</td><td className="px-3 py-2">{row.type}</td><td className="px-3 py-2">{row._imageBuffer ? <span className="text-green-600 font-bold text-[10px]">YES</span> : <span className="text-gray-300">-</span>}</td></tr>))}</tbody></table></div></div>}</div><div className="p-4 border-t bg-gray-50 flex justify-end gap-3"><button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg" disabled={uploading}>Cancel</button><button onClick={handleUpload} disabled={uploading || previewData.length === 0} className={`flex items-center gap-2 px-6 py-2 rounded-lg text-white font-medium ${uploading || previewData.length === 0 ? 'bg-blue-400' : 'bg-blue-600 hover:bg-blue-700'}`}>{uploading ? 'Processing...' : 'Start Import'}</button></div></div></div>
+            );
+        };
+
+        const HtmlImporter = ({ onClose, currentProject }) => {
+            const [htmlFile, setHtmlFile] = useState(null); const [imageFiles, setImageFiles] = useState([]); const [previewData, setPreviewData] = useState([]); const [error, setError] = useState(null); const [uploading, setUploading] = useState(false); const [progress, setProgress] = useState(0); const [foundImagesCount, setFoundImagesCount] = useState(0);
+            const EXPECTED_HEADERS = { 'Sign No': 'signNo', 'Station': 'station', 'Level': 'level', 'Type': 'type', 'Width': 'width', 'Height': 'height', 'Mounting': 'mounting', 'Faces': 'faces', 'Illumination': 'illuminated', };
+            const handleFileSelection = (e) => { const files = Array.from(e.target.files); const html = files.find(f => f.name.endsWith('.htm') || f.name.endsWith('.html')); const images = files.filter(f => !f.name.endsWith('.htm') && !f.name.endsWith('.html')); if (html) setHtmlFile(html); if (images.length > 0) setImageFiles(images); if (html) { parseHtmlFile(html, images); } else { setError("Please select the .htm / .html file."); } };
+            const parseHtmlFile = (file, images) => { const reader = new FileReader(); reader.onload = (e) => { const parser = new DOMParser(); const doc = parser.parseFromString(e.target.result, 'text/html'); const table = doc.querySelector('table'); if (!table) { setError("No table found in HTML file."); return; } const rows = Array.from(table.querySelectorAll('tr')); if (rows.length < 2) { setError("Table empty or invalid."); return; } const headerCells = Array.from(rows[0].querySelectorAll('td, th')); const headerMap = {}; const artworkIndices = []; headerCells.forEach((cell, index) => { const txt = cell.innerText.trim(); if (txt.toLowerCase().startsWith('artwork')) { artworkIndices.push(index); } else { Object.keys(EXPECTED_HEADERS).forEach(reqHeader => { if (txt.toLowerCase() === reqHeader.toLowerCase()) { headerMap[index] = EXPECTED_HEADERS[reqHeader]; } }); } }); const extractedData = []; let imgCount = 0; for (let i = 1; i < rows.length; i++) { const cells = rows[i].querySelectorAll('td'); if (cells.length === 0) continue; const rowObj = { status: 'Pending', projectId: currentProject?.id || 'legacy', artwork: [], factoryImages: [], siteImages: [], createdAt: serverTimestamp(), updatedAt: serverTimestamp(), _imageFilesToUpload: [] }; let hasData = false; Object.keys(headerMap).forEach(colIndex => { if (cells[colIndex]) { rowObj[headerMap[colIndex]] = cells[colIndex].innerText.trim(); hasData = true; } }); artworkIndices.forEach(colIndex => { if (cells[colIndex]) { const imgTag = cells[colIndex].querySelector('img'); if (imgTag) { let src = imgTag.getAttribute('src'); const srcFileName = src.split('/').pop(); const matchedFile = images.find(f => f.name === srcFileName); if (matchedFile) { rowObj._imageFilesToUpload.push(matchedFile); imgCount++; hasData = true; } } } }); if (hasData) extractedData.push(rowObj); } setPreviewData(extractedData); setFoundImagesCount(imgCount); setError(null); }; reader.readAsText(file); };
+            const handleUpload = async () => { setUploading(true); setProgress(0); let completed = 0; try { for (const item of previewData) { const itemToSave = { ...item }; const imagesToUpload = itemToSave._imageFilesToUpload || []; delete itemToSave._imageFilesToUpload; for (const file of imagesToUpload) { const storageRef = ref(storage, `signs/${Date.now()}_${file.name}`); const snapshot = await uploadBytes(storageRef, file); const url = await getDownloadURL(snapshot.ref); itemToSave.artwork.push({ url: url, uploadedBy: 'Admin', uploaderName: 'HTML Import', uploadedAt: new Date().toISOString(), status: 'Approved', comments: `Imported: ${file.name}` }); } await addDoc(collection(db, 'signs'), itemToSave); completed++; setProgress(Math.round((completed / previewData.length) * 100)); } alert(`Import Complete! ${previewData.length} signs added.`); onClose(); } catch (err) { setError("Upload failed: " + err.message); } finally { setUploading(false); } };
+            return (
+                <div className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"><div className="bg-white rounded-xl shadow-xl w-full max-w-3xl max-h-[90vh] overflow-hidden flex flex-col"><div className="p-6 border-b flex justify-between items-center bg-slate-50"><h2 className="text-xl font-bold text-slate-800 flex items-center gap-2"><FileCode className="w-6 h-6 text-orange-600" /> HTML Folder Import</h2><button onClick={onClose} className="text-gray-400 hover:text-gray-600"><X /></button></div><div className="p-6 overflow-y-auto"><div className="bg-blue-50 border border-blue-200 rounded-lg p-4 mb-6"><h3 className="font-bold text-blue-900 text-sm mb-2">Instructions:</h3><ol className="list-decimal list-inside text-xs text-blue-800 space-y-1"><li>In Excel, save your BOQ as <strong>Web Page (*.htm; *.html)</strong>.</li><li>This will create a <strong>.htm file</strong> AND a <strong>folder</strong>.</li><li><strong>Select BOTH</strong> the .htm file AND all images inside the folder when uploading below.</li></ol></div><div className="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:bg-gray-50 transition-colors mb-4"><input type="file" multiple accept=".htm,.html,image/*" onChange={handleFileSelection} className="hidden" id="htmlInput" /><label htmlFor="htmlInput" className="cursor-pointer block"><Upload className="w-10 h-10 text-gray-400 mx-auto mb-2" /><span className="text-sm text-gray-600 font-medium">Select .htm File AND Image Folder Contents</span></label></div>{htmlFile && <div className="text-center mb-4"><p className="text-sm font-bold text-green-700">✓ HTML File: {htmlFile.name}</p><p className="text-xs text-gray-500">{imageFiles.length} supporting files selected</p></div>}{error && <div className="bg-red-50 text-red-700 p-3 rounded-lg mb-4 flex items-center gap-2"><AlertCircle className="w-4 h-4" /> <span>{error}</span></div>}{foundImagesCount > 0 && !uploading && <div className="bg-green-50 text-green-700 p-3 rounded-lg mb-4 flex items-center gap-2"><Check className="w-4 h-4" /> <span>Success: {foundImagesCount} images matched across all columns!</span></div>}{uploading && <div className="mb-4"><div className="flex justify-between text-xs mb-1 text-gray-600"><span>Importing...</span><span>{progress}%</span></div><div className="w-full bg-gray-200 rounded-full h-2"><div className="bg-orange-500 h-2 rounded-full transition-all duration-300" style={{ width: `${progress}%` }}></div></div></div>}{previewData.length > 0 && !uploading && <div className="border rounded-lg overflow-hidden max-h-60 overflow-y-auto"><table className="min-w-full divide-y divide-gray-200 text-xs"><thead className="bg-gray-50 sticky top-0"><tr><th className="px-3 py-2 text-left">Sign No</th><th className="px-3 py-2 text-left">Type</th><th className="px-3 py-2 text-left">Images</th></tr></thead><tbody className="bg-white divide-y divide-gray-200">{previewData.map((row, i) => (<tr key={i}><td className="px-3 py-2 font-medium">{row.signNo}</td><td className="px-3 py-2">{row.type}</td><td className="px-3 py-2">{row._imageFilesToUpload && row._imageFilesToUpload.length > 0 ? <span className="text-green-600 font-bold">YES ({row._imageFilesToUpload.length})</span> : <span className="text-gray-300">-</span>}</td></tr>))}</tbody></table></div>}</div><div className="p-4 border-t bg-gray-50 flex justify-end gap-3"><button onClick={onClose} className="px-4 py-2 text-gray-600 hover:bg-gray-200 rounded-lg" disabled={uploading}>Cancel</button><button onClick={handleUpload} disabled={uploading || previewData.length === 0} className="flex items-center gap-2 px-6 py-2 rounded-lg text-white font-medium bg-orange-600 hover:bg-orange-700 disabled:opacity-50">{uploading ? 'Processing...' : 'Start Import'}</button></div></div></div>
+            );
+        };
+
+        // --- REPORT VIEW COMPONENT ---
+        const ReportView = ({ signs, onClose, projectName, logoUrl, filters }) => {
+            const [visibleColumns, setVisibleColumns] = useState({
+                artwork: true,
+                factory: true,
+                site: true
+            });
+
+            const toggleColumn = (key) => {
+                setVisibleColumns(prev => ({ ...prev, [key]: !prev[key] }));
+            };
+
+            const appliedFiltersText = useMemo(() => {
+                const parts = [];
+                if (filters.station && filters.station !== 'All') parts.push(`Station: ${filters.station}`);
+                if (filters.level && filters.level !== 'All') parts.push(`Level: ${filters.level}`);
+                if (filters.type && filters.type !== 'All') parts.push(`Type: ${filters.type}`);
+                return parts.join(' | ');
+            }, [filters]);
+
+            return (
+                <div className="fixed inset-0 z-50 bg-white overflow-auto">
+                    <div className="sticky top-0 p-4 border-b bg-white shadow-sm flex justify-between items-center no-print">
+                        <div className="flex items-center gap-2">
+                            <h2 className="text-xl font-bold text-slate-800">Print Preview</h2>
+                            <span className="text-sm text-slate-500 bg-slate-100 px-2 py-0.5 rounded-full">{signs.length} signs</span>
+                        </div>
+                        <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-2 bg-gray-50 px-3 py-1 rounded-lg border border-gray-200">
+                                <span className="text-xs font-bold text-gray-500 uppercase">Include Photos:</span>
+                                <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={visibleColumns.artwork} onChange={() => toggleColumn('artwork')} className="rounded text-blue-600" /> Artwork</label>
+                                <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={visibleColumns.factory} onChange={() => toggleColumn('factory')} className="rounded text-orange-600" /> Factory</label>
+                                <label className="flex items-center gap-1 text-sm cursor-pointer"><input type="checkbox" checked={visibleColumns.site} onChange={() => toggleColumn('site')} className="rounded text-green-600" /> Site</label>
+                            </div>
+                            <button onClick={() => window.print()} className="flex items-center gap-2 px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 font-medium shadow-sm"><Printer className="w-4 h-4" /> Print / PDF</button>
+                            <button onClick={onClose} className="px-4 py-2 bg-white border border-gray-300 text-gray-700 rounded-lg hover:bg-gray-50 font-medium">Close</button>
+                        </div>
+                    </div>
+                    <div className="w-[297mm] mx-auto p-4 print-full-width">
+                        <div className="mb-2 border-b-2 border-slate-800 pb-2 flex justify-between items-start">
+                            <div className="flex items-center gap-4">
+                                {logoUrl ? <img src={logoUrl} className="h-10 object-contain" alt="Company Logo" /> : <Database className="w-8 h-8 text-slate-300" />}
+                                <div>
+                                    <h1 className="text-xl font-bold text-slate-800 uppercase tracking-tight">{projectName} Status Report</h1>
+                                    {appliedFiltersText && <p className="text-[10px] text-slate-600 font-bold uppercase tracking-wider bg-slate-100 inline-block px-1 rounded">{appliedFiltersText}</p>}
+                                </div>
+                            </div>
+                            <div className="text-right">
+                                <p className="text-[9px] text-slate-500">Generated: {new Date().toLocaleDateString()} {new Date().toLocaleTimeString()}</p>
+                                <p className="text-[10px] font-bold text-slate-700">Total Signs: {signs.length}</p>
+                            </div>
+                        </div>
+                        <div className="space-y-1.5"> 
+                            {signs.map((sign, index) => (
+                                <div key={sign.id} className="flex border border-slate-300 break-inside-avoid shadow-sm rounded-sm overflow-hidden bg-white min-h-[50px]">
+                                    <div className="w-[16%] min-w-[110px] bg-slate-50 p-1.5 border-r border-slate-200 flex flex-col justify-center gap-1 flex-shrink-0">
+                                        <div className="flex justify-between items-center"><h3 className="text-sm font-bold text-slate-900 leading-none">{sign.signNo}</h3><StatusBadge status={sign.status} minimal={true} /></div>
+                                        <div className="text-[9px] text-slate-600 leading-tight truncate"><span className="font-semibold text-slate-800">{sign.station}</span><span className="mx-1 text-slate-300">•</span><span className="uppercase text-slate-500">{sign.level}</span></div>
+                                        <div className="text-[8px] text-slate-500 leading-tight"><div className="truncate"><span className="font-medium text-slate-700">{sign.type}</span><span className="mx-1 text-slate-300">|</span><span className="font-medium text-slate-700">{sign.width}x{sign.height}</span></div><div className="truncate mt-0.5"><span className="font-medium text-slate-700">{sign.mounting}</span><span className="mx-1 text-slate-300">|</span><span className="font-medium text-slate-700">{sign.illuminated === 'Illuminated' ? 'Lit' : 'Non-Lit'}</span></div></div>
+                                    </div>
+                                    <div className="flex-1 p-1 flex gap-1.5 min-w-0">
+                                        {[
+                                            { key: 'artwork', title: 'ARTWORK', show: visibleColumns.artwork, bg: 'bg-blue-50/50', text: 'text-blue-700' },
+                                            { key: 'factoryImages', title: 'FACTORY', show: visibleColumns.factory, bg: 'bg-orange-50/50', text: 'text-orange-700' },
+                                            { key: 'siteImages', title: 'SITE', show: visibleColumns.site, bg: 'bg-green-50/50', text: 'text-green-700' }
+                                        ].map(col => {
+                                            if (!col.show) return null;
+                                            const imgs = sign[col.key] || [];
+                                            return (
+                                                <div key={col.key} className={`flex-1 rounded ${col.bg} p-0.5 flex flex-col min-w-0`}>
+                                                    <div className={`text-[7px] font-bold ${col.text} px-0.5 mb-0.5 uppercase tracking-wide flex justify-between items-center`}><span>{col.title}</span>{imgs.length > 0 && <span className="opacity-70 text-[6px]">{imgs.length}</span>}</div>
+                                                    {imgs.length > 0 ? (
+                                                        <div className="flex flex-wrap gap-1 content-start h-full">
+                                                            {imgs.map((img, i) => (
+                                                                <div key={i} className="relative h-16 w-auto min-w-[30px] rounded-[2px] bg-white border border-gray-100 overflow-hidden shadow-sm flex items-center justify-center">
+                                                                    <img src={img.url} className="h-full w-auto max-w-full object-contain" alt={col.title} />
+                                                                    <div className={`absolute top-0 right-0 w-1.5 h-1.5 rounded-bl-[2px] ${img.status === 'Approved' ? 'bg-green-500' : img.status === 'Rejected' ? 'bg-red-500' : 'bg-yellow-400'}`}></div>
+                                                                </div>
+                                                            ))}
+                                                        </div>
+                                                    ) : (
+                                                        <div className="flex-1 flex items-center justify-center opacity-20"><div className="text-[12px] text-slate-400">•</div></div>
+                                                    )}
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                </div>
+                            ))}
+                        </div>
+                    </div>
+                </div>
+            )
+        };
+
+        // --- MAIN APPLICATION COMPONENT ---
+
+        function App() {
+            const [currentUser, setCurrentUser] = useState(null); 
+            const [firebaseUser, setFirebaseUser] = useState(null); 
+            const [authError, setAuthError] = useState(null);
+            
+            const [signs, setSigns] = useState([]);
+            const [projects, setProjects] = useState([]);
+            const [currentProject, setCurrentProject] = useState(null);
+            const [stages, setStages] = useState({ factory: [], site: [] });
+            const [logoUrl, setLogoUrl] = useState('');
+            const [loading, setLoading] = useState(true);
+            const [authLoading, setAuthLoading] = useState(false);
+            const [sortConfig, setSortConfig] = useState({ key: null, direction: 'ascending' });
+            
+            // Selection State
+            const [selectedIds, setSelectedIds] = useState(new Set());
+
+            // Modal States
+            const [selectedSign, setSelectedSign] = useState(null);
+            const [isModalOpen, setIsModalOpen] = useState(false);
+            const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+            const [isReportOpen, setIsReportOpen] = useState(false);
+            const [isUserMgmtOpen, setIsUserMgmtOpen] = useState(false);
+            const [isCsvModalOpen, setIsCsvModalOpen] = useState(false);
+            const [isBulkImgOpen, setIsBulkImgOpen] = useState(false);
+            const [isHtmlImportOpen, setIsHtmlImportOpen] = useState(false);
+            const [isProjectMgmtOpen, setIsProjectMgmtOpen] = useState(false);
+            const [isStageMgmtOpen, setIsStageMgmtOpen] = useState(false);
+            const [isManualOpen, setIsManualOpen] = useState(false);
+            const [isSettingsOpen, setIsSettingsOpen] = useState(false);
+            const [previewImage, setPreviewImage] = useState(null);
+            const [isEditMode, setIsEditMode] = useState(false);
+            const [editingId, setEditingId] = useState(null);
+            
+            // Filters
+            const [searchTerm, setSearchTerm] = useState('');
+            const [filterStation, setFilterStation] = useState('All');
+            const [filterLevel, setFilterLevel] = useState('All');
+            const [filterType, setFilterType] = useState('All');
+            const [filterMounting, setFilterMounting] = useState('All');
+
+            // Form State
+            const [newSign, setNewSign] = useState({
+                station: '', level: 'Ground', type: 'Wayfinding', signNo: '',
+                width: '', height: '', faces: 'Single Side', mounting: 'Wall',
+                illuminated: 'Non-Illuminated'
+            });
+
+            const performAuth = async () => {
+                setAuthLoading(true);
+                try {
+                    await signInAnonymously(auth);
+                } catch (err) {
+                    console.error("Auth failed:", err);
+                    setAuthError(err.message);
+                } finally {
+                    setAuthLoading(false);
+                }
+            };
+
+            useEffect(() => {
+                performAuth();
+                const unsubscribe = onAuthStateChanged(auth, (u) => setFirebaseUser(u));
+                
+                const storedUser = localStorage.getItem('admire_user');
+                if (storedUser) {
+                    const parsedUser = JSON.parse(storedUser);
+                    setCurrentUser(parsedUser);
+                    const manualSeen = localStorage.getItem(`manual_seen_${parsedUser.username}`);
+                    if (!manualSeen) {
+                        setIsManualOpen(true);
+                        localStorage.setItem(`manual_seen_${parsedUser.username}`, 'true');
+                    }
+                }
+
+                return () => unsubscribe();
+            }, []);
+
+            useEffect(() => {
+                if (!firebaseUser) return;
+                
+                setLoading(true);
+                const projQ = query(collection(db, 'projects'));
+                const unsubProjects = onSnapshot(projQ, (snapshot) => {
+                    const loadedProjects = snapshot.docs.map(d => ({id: d.id, ...d.data()}));
+                    setProjects(loadedProjects);
+                    if (loadedProjects.length === 0) {
+                        addDoc(collection(db, 'projects'), { name: 'Default Project', createdAt: serverTimestamp() });
+                    } else if (!currentProject) {
+                        setCurrentProject(loadedProjects[0]);
+                    }
+                });
+
+                const signQ = query(collection(db, 'signs'));
+                const unsubSigns = onSnapshot(signQ, (snapshot) => {
+                    const signsData = snapshot.docs.map(doc => ({ id: doc.id, ...doc.data() }));
+                    setSigns(signsData);
+                    if (selectedSign) {
+                        const updatedSelected = signsData.find(s => s.id === selectedSign.id);
+                        if (updatedSelected) setSelectedSign(updatedSelected);
+                    }
+                    setLoading(false);
+                });
+
+                const unsubStages = onSnapshot(doc(db, 'settings', 'stages'), (doc) => {
+                    if (doc.exists()) {
+                        setStages(doc.data());
+                    } else {
+                        setStages({
+                            factory: ['Assembly', 'Wiring', 'Testing', 'Packing'],
+                            site: ['Foundation', 'Mounting', 'Electrical', 'Cleaning', 'Handover']
+                        });
+                    }
+                });
+
+                const unsubBranding = onSnapshot(doc(db, 'settings', 'branding'), (doc) => {
+                    if (doc.exists() && doc.data().logoUrl) {
+                        setLogoUrl(doc.data().logoUrl);
+                    }
+                });
+
+                return () => {
+                    unsubProjects();
+                    unsubSigns();
+                    unsubStages();
+                    unsubBranding();
+                };
+            }, [firebaseUser]);
+
+            useEffect(() => {
+                setSelectedIds(new Set());
+            }, [currentProject, filterStation, filterLevel, filterType, filterMounting]);
+
+            const hasRole = (role) => {
+                if (!currentUser || !currentUser.roles) return false;
+                if (currentUser.roles.includes('Admin')) return true;
+                return currentUser.roles.includes(role);
+            };
+
+            const handleLogout = () => {
+                localStorage.removeItem('admire_user');
+                setCurrentUser(null);
+            };
+
+            const handleAddProject = async () => {
+                const name = prompt("Enter new project name:");
+                if (!name) return;
+                await addDoc(collection(db, 'projects'), { name, createdAt: serverTimestamp() });
+            };
+
+            const handleSignSubmit = async (e) => {
+                e.preventDefault();
+                if (!firebaseUser) return;
+                try {
+                    if (isEditMode && editingId) {
+                        const signRef = doc(db, 'signs', editingId);
+                        await updateDoc(signRef, { ...newSign, updatedAt: serverTimestamp() });
+                        setIsEditMode(false);
+                        setEditingId(null);
+                    } else {
+                        await addDoc(collection(db, 'signs'), {
+                            ...newSign,
+                            projectId: currentProject.id,
+                            status: 'Pending',
+                            artwork: [], factoryImages: [], siteImages: [],
+                            createdAt: serverTimestamp(), updatedAt: serverTimestamp()
+                        });
+                    }
+                    setIsAddModalOpen(false);
+                    setNewSign({ station: '', level: 'Ground', type: 'Wayfinding', signNo: '', width: '', height: '', faces: 'Single Side', mounting: 'Wall', illuminated: 'Non-Illuminated' });
+                } catch (err) {
+                    alert("Error saving sign: " + err.message);
+                }
+            };
+
+            const openEditModal = (sign) => {
+                setNewSign({
+                    station: sign.station || '', level: sign.level || '', type: sign.type || '', signNo: sign.signNo || '',
+                    width: sign.width || '', height: sign.height || '', faces: sign.faces || 'Single Side',
+                    mounting: sign.mounting || 'Wall', illuminated: sign.illuminated || 'Non-Illuminated'
+                });
+                setEditingId(sign.id);
+                setIsEditMode(true);
+                setIsAddModalOpen(true);
+            };
+
+            const handleDeleteSign = async (id) => {
+                if(confirm("Are you sure you want to permanently delete this sign?")) {
+                    try { await deleteDoc(doc(db, 'signs', id)); } catch(e) { alert("Error deleting: " + e.message); }
+                }
+            };
+
+            const toggleSelectAll = () => {
+                if (selectedIds.size === filteredSigns.length) {
+                    setSelectedIds(new Set());
+                } else {
+                    setSelectedIds(new Set(filteredSigns.map(s => s.id)));
+                }
+            };
+
+            const toggleSelectOne = (id) => {
+                const newSet = new Set(selectedIds);
+                if (newSet.has(id)) newSet.delete(id);
+                else newSet.add(id);
+                setSelectedIds(newSet);
+            };
+
+            const handleBulkDelete = async () => {
+                if (!hasRole('Admin')) return;
+                if (!confirm(`Permanently delete ${selectedIds.size} signs?`)) return;
+                setAuthLoading(true); 
+                try {
+                    const batch = writeBatch(db);
+                    selectedIds.forEach(id => { const ref = doc(db, 'signs', id); batch.delete(ref); });
+                    await batch.commit(); setSelectedIds(new Set());
+                } catch (error) { alert("Batch delete failed: " + error.message); } finally { setAuthLoading(false); }
+            };
+
+            const handleImageUpload = async (signId, collectionType, imageUrl, stage = '') => {
+                if (!currentUser) return;
+                const sign = signs.find(s => s.id === signId);
+                if (!sign) return;
+
+                let uploaderRole = currentUser.roles.includes('Admin') ? 'Admin' : currentUser.roles[0];
+                if (collectionType === 'factoryImages' && currentUser.roles.includes('Factory')) uploaderRole = 'Factory';
+                if (collectionType === 'siteImages' && currentUser.roles.includes('Site')) uploaderRole = 'Site';
+
+                const newImageEntry = {
+                    url: imageUrl, uploadedBy: uploaderRole, uploaderName: currentUser.name,
+                    uploadedAt: new Date().toISOString(), status: hasRole('Admin') ? 'Approved' : 'Pending', comments: stage ? `Stage: ${stage}` : ''
+                };
+
+                const updatedCollection = [...(sign[collectionType] || []), newImageEntry];
+                let newMainStatus = sign.status;
+                if (collectionType === 'factoryImages' && sign.status === 'Pending') newMainStatus = 'In Production'; 
+                if (collectionType === 'siteImages' && sign.status === 'Ready for Dispatch') newMainStatus = 'Installed';
+
+                const updatedSign = { ...sign, [collectionType]: updatedCollection, status: newMainStatus };
+                setSigns(prev => prev.map(s => s.id === signId ? updatedSign : s));
+                setSelectedSign(updatedSign);
+
+                await updateDoc(doc(db, 'signs', signId), { [collectionType]: updatedCollection, status: newMainStatus, updatedAt: serverTimestamp() });
+            };
+
+            const handleImageReview = async (signId, collectionType, imgIndex, decision, comment) => {
+                if (!currentUser) return;
+                const sign = signs.find(s => s.id === signId);
+                const updatedCollection = [...sign[collectionType]];
+                updatedCollection[imgIndex] = { ...updatedCollection[imgIndex], status: decision, comments: comment || updatedCollection[imgIndex].comments };
+
+                let newMainStatus = sign.status;
+                if (collectionType === 'factoryImages' && decision === 'Approved' && sign.status === 'In Production') newMainStatus = 'Ready for Dispatch';
+                if (collectionType === 'siteImages' && decision === 'Approved' && sign.status === 'Installed') newMainStatus = 'Verified';
+
+                const updatedSign = { ...sign, [collectionType]: updatedCollection, status: newMainStatus };
+                setSigns(prev => prev.map(s => s.id === signId ? updatedSign : s));
+                setSelectedSign(updatedSign);
+
+                await updateDoc(doc(db, 'signs', signId), { [collectionType]: updatedCollection, status: newMainStatus, updatedAt: serverTimestamp() });
+            };
+
+            const handleDeleteImage = async (signId, collectionType, imgIndex) => {
+                if (!currentUser) return;
+                const sign = signs.find(s => s.id === signId);
+                const imageToDelete = sign[collectionType][imgIndex];
+                const isUploader = imageToDelete.uploaderName === currentUser.name || imageToDelete.uploadedBy === currentUser.roles[0];
+                if (!hasRole('Admin') && !isUploader) return alert("You can only delete images you uploaded.");
+                if (!confirm("Are you sure you want to delete this image?")) return;
+                
+                const updatedCollection = [...sign[collectionType]];
+                updatedCollection.splice(imgIndex, 1);
+                
+                const updatedSign = { ...sign, [collectionType]: updatedCollection };
+                setSigns(prev => prev.map(s => s.id === signId ? updatedSign : s));
+                setSelectedSign(updatedSign);
+
+                await updateDoc(doc(db, 'signs', signId), { [collectionType]: updatedCollection, updatedAt: serverTimestamp() });
+            };
+
+            const requestSort = (key) => {
+                let direction = 'ascending';
+                if (sortConfig.key === key && sortConfig.direction === 'ascending') direction = 'descending';
+                setSortConfig({ key, direction });
+            };
+
+            const filteredSigns = useMemo(() => {
+                return signs.filter(sign => {
+                    const isLegacy = !sign.projectId;
+                    const matchesProject = currentProject 
+                        ? (sign.projectId === currentProject.id) || (isLegacy && currentProject.name === 'Default Project') 
+                        : true;
+                    if (!matchesProject) return false;
+
+                    const matchesSearch = (sign.signNo || '').toLowerCase().includes(searchTerm.toLowerCase()) || (sign.type || '').toLowerCase().includes(searchTerm.toLowerCase()) || (sign.station || '').toLowerCase().includes(searchTerm.toLowerCase());
+                    const matchesStation = filterStation === 'All' || sign.station === filterStation;
+                    const matchesLevel = filterLevel === 'All' || sign.level === filterLevel;
+                    const matchesType = filterType === 'All' || sign.type === filterType;
+                    const matchesMounting = filterMounting === 'All' || sign.mounting === filterMounting;
+                    
+                    return matchesSearch && matchesStation && matchesLevel && matchesType && matchesMounting;
+                });
+            }, [signs, searchTerm, filterStation, filterLevel, filterType, filterMounting, currentProject]);
+
+            const uniqueStations = useMemo(() => ['All', ...Array.from(new Set(filteredSigns.map(s => s.station).filter(Boolean)))], [filteredSigns]);
+            const uniqueLevels = useMemo(() => ['All', ...Array.from(new Set(filteredSigns.map(s => s.level).filter(Boolean)))], [filteredSigns]);
+            const uniqueTypes = useMemo(() => ['All', ...Array.from(new Set(filteredSigns.map(s => s.type).filter(Boolean)))], [filteredSigns]);
+            const uniqueMountings = useMemo(() => ['All', ...Array.from(new Set(filteredSigns.map(s => s.mounting).filter(Boolean)))], [filteredSigns]);
+
+            const sortedSigns = useMemo(() => {
+                let sortableItems = [...filteredSigns];
+                if (sortConfig.key !== null) {
+                    sortableItems.sort((a, b) => {
+                        let valA = a[sortConfig.key];
+                        let valB = b[sortConfig.key];
+                        if (['width', 'height'].includes(sortConfig.key)) { valA = parseFloat(valA) || 0; valB = parseFloat(valB) || 0; }
+                        else { valA = (valA || '').toString().toLowerCase(); valB = (valB || '').toString().toLowerCase(); }
+                        if (valA < valB) return sortConfig.direction === 'ascending' ? -1 : 1;
+                        if (valA > valB) return sortConfig.direction === 'ascending' ? 1 : -1;
+                        return 0;
+                    });
+                }
+                return sortableItems;
+            }, [filteredSigns, sortConfig]);
+
+            const renderImageViewer = (images, type) => {
+                if (!images || images.length === 0) return <p className="text-gray-400 text-sm italic">No images uploaded.</p>;
+                return (
+                    <div className="grid grid-cols-2 gap-4 mt-2">
+                        {images.map((img, idx) => (
+                        <div key={idx} className="relative group border rounded-lg overflow-hidden bg-gray-50 shadow-sm transition-all hover:shadow-md">
+                            <div className="relative h-32 cursor-pointer overflow-hidden" onClick={() => setPreviewImage(img.url)}>
+                                <img src={img.url} alt="Proof" className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-110" />
+                                <div className="absolute inset-0 bg-black/0 group-hover:bg-black/10 transition-colors flex items-center justify-center opacity-0 group-hover:opacity-100"><ZoomIn className="text-white drop-shadow-lg w-6 h-6" /></div>
+                            </div>
+                            <div className="p-2 bg-white border-t relative z-10">
+                                <div className="flex justify-between items-center mb-1"><span className={`text-xs font-bold ${img.status === 'Approved' ? 'text-green-600' : img.status === 'Rejected' ? 'text-red-600' : 'text-yellow-600'}`}>{img.status}</span><span className="text-xs text-gray-400">{img.uploadedAt ? new Date(img.uploadedAt).toLocaleDateString() : ''}</span></div>
+                                {img.comments && <p className="text-xs text-gray-600 border-l-2 border-yellow-400 pl-1 mt-1">{img.comments}</p>}
+                                {hasRole('Admin') && (<div className="flex gap-2 mt-2"><button onClick={() => handleImageReview(selectedSign.id, type, idx, 'Approved', 'Looks good')} className="flex-1 bg-green-50 text-green-700 text-xs py-1 rounded hover:bg-green-100 border border-green-200">Approve</button><button onClick={() => { const reason = prompt("Reason for rejection:"); if (reason) handleImageReview(selectedSign.id, type, idx, 'Rejected', reason); }} className="flex-1 bg-yellow-50 text-yellow-700 text-xs py-1 rounded hover:bg-yellow-100 border border-yellow-200">Reject</button></div>)}
+                                {(hasRole('Admin') || img.uploaderName === currentUser.name) && (<button onClick={() => handleDeleteImage(selectedSign.id, type, idx)} className="w-full flex items-center justify-center gap-1 bg-red-50 text-red-700 text-xs py-1 rounded hover:bg-red-100 border border-red-200 mt-1"><Trash2 className="w-3 h-3" /> Delete</button>)}
+                            </div>
+                        </div>
+                        ))}
+                    </div>
+                );
+            };
+
+            const SortableHeader = ({ label, sortKey }) => {
+                const isActive = sortConfig.key === sortKey;
+                return (
+                    <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider cursor-pointer hover:bg-gray-100 transition-colors select-none group whitespace-nowrap" onClick={() => requestSort(sortKey)}>
+                        <div className="flex items-center gap-1">{label} {isActive ? (sortConfig.direction === 'ascending' ? <ArrowUp className="w-3 h-3 text-blue-500" /> : <ArrowDown className="w-3 h-3 text-blue-500" />) : (<ArrowUpDown className="w-3 h-3 text-gray-300 group-hover:text-gray-400" />)}</div>
+                    </th>
+                );
+            };
+
+            if (!currentUser) return <><LoginScreen onLogin={setCurrentUser} /></>;
+
+            return (
+                <div className="min-h-screen bg-gray-50 text-gray-900 font-sans">
+                {previewImage && (<div className="fixed inset-0 z-[100] bg-black/90 flex items-center justify-center p-4 cursor-pointer no-print" onClick={() => setPreviewImage(null)}><button className="absolute top-4 right-4 text-white/70 hover:text-white bg-black/50 hover:bg-black/80 rounded-full p-2 transition-colors"><X className="w-8 h-8" /></button><img src={previewImage} alt="Full Preview" className="max-w-[95vw] max-h-[90vh] object-contain rounded shadow-2xl cursor-default" onClick={(e) => e.stopPropagation()} /></div>)}
+                
+                {isReportOpen && <ReportView signs={sortedSigns} onClose={() => setIsReportOpen(false)} projectName={currentProject?.name} logoUrl={logoUrl} filters={{station: filterStation, level: filterLevel, type: filterType}} />}
+                {isUserMgmtOpen && <UserManagement onClose={() => setIsUserMgmtOpen(false)} />}
+                {isCsvModalOpen && <CsvImporter onClose={() => setIsCsvModalOpen(false)} currentProject={currentProject} />} 
+                {isBulkImgOpen && <BulkImageUploader onClose={() => setIsBulkImgOpen(false)} currentProject={currentProject} signs={filteredSigns} />}
+                {isHtmlImportOpen && <HtmlImporter onClose={() => setIsHtmlImportOpen(false)} currentProject={currentProject} />}
+                {isProjectMgmtOpen && <ProjectManager onClose={() => setIsProjectMgmtOpen(false)} projects={projects} />}
+                {isStageMgmtOpen && <StageManager onClose={() => setIsStageMgmtOpen(false)} currentStages={stages} onSave={setStages} />}
+                {isManualOpen && <UserManual onClose={() => setIsManualOpen(false)} role={currentUser.roles} />}
+                {isSettingsOpen && <SystemSettings onClose={() => setIsSettingsOpen(false)} onSave={setLogoUrl} />}
+
+                <header className="bg-slate-800 text-white shadow-lg sticky top-0 z-20 no-print">
+                    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+                    <div className="flex flex-col md:flex-row justify-between items-center gap-4">
+                        <div className="flex items-center gap-4">
+                            <div className="flex items-center gap-2">
+                                {logoUrl ? <img src={logoUrl} alt="Logo" className="h-8 w-auto object-contain" /> : <Database className="w-6 h-6 text-blue-400" />}
+                                <div><h1 className="text-xl font-bold tracking-tight">Admire Sign & Display</h1><p className="text-xs text-slate-400">Project Tracking System</p></div>
+                            </div>
+                            <div className="flex items-center bg-slate-700 rounded-lg p-1">
+                                <select className="bg-transparent text-sm font-medium text-white outline-none px-2 py-1 cursor-pointer" value={currentProject?.id || ''} onChange={(e) => { if (e.target.value === 'NEW') handleAddProject(); else setCurrentProject(projects.find(p => p.id === e.target.value)); }}>
+                                    {projects.map(p => <option key={p.id} value={p.id} className="text-gray-900">{p.name}</option>)}
+                                    {hasRole('Admin') && <option value="NEW" className="text-blue-600 font-bold">+ New Project</option>}
+                                </select>
+                                {hasRole('Admin') && <button onClick={() => setIsProjectMgmtOpen(true)} className="ml-1 p-1 hover:bg-slate-600 rounded text-slate-300 hover:text-white" title="Manage Projects"><FolderCog className="w-4 h-4"/></button>}
+                            </div>
+                        </div>
+                        <div className="flex items-center gap-3">
+                            <div className="text-right mr-2 hidden sm:block"><p className="text-sm font-semibold">{currentUser.name}</p><p className="text-xs text-slate-400 uppercase">{currentUser.roles.join(', ')}</p></div>
+                            <button onClick={() => setIsManualOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="Help / User Manual"><HelpCircle className="w-5 h-5" /></button>
+                            {hasRole('Admin') && (
+                                <>
+                                    <button onClick={() => setIsSettingsOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="System Settings / Logo"><Settings className="w-5 h-5" /></button>
+                                    <button onClick={() => setIsStageMgmtOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="Manage Stages"><Layers className="w-5 h-5" /></button>
+                                    <button onClick={() => setIsHtmlImportOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="Import HTML Folder"><FileCode className="w-5 h-5" /></button>
+                                    <button onClick={() => setIsBulkImgOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="Bulk Image Matcher"><Image className="w-5 h-5" /></button>
+                                    <button onClick={() => setIsCsvModalOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="Import CSV/XLSX"><FileSpreadsheet className="w-5 h-5" /></button>
+                                    <button onClick={() => setIsUserMgmtOpen(true)} className="p-2 text-slate-300 hover:text-white hover:bg-slate-700 rounded-full transition-colors" title="Manage Users"><UserCog className="w-5 h-5" /></button>
+                                </>
+                            )}
+                            <button onClick={handleLogout} className="flex items-center gap-2 px-4 py-2 bg-slate-700 hover:bg-slate-600 rounded text-sm transition-colors"><LogOut className="w-4 h-4" /> Sign Out</button>
+                        </div>
+                    </div>
+                    </div>
+                </header>
+
+                <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 no-print">
+                    {authError && <div className="bg-red-50 border border-red-200 rounded-xl p-6 mb-6 flex gap-4 items-start shadow-sm"><AlertTriangle className="w-6 h-6 text-red-600 flex-shrink-0 mt-1" /><div className="flex-1"><h3 className="text-lg font-bold text-red-800 mb-2">Authentication Not Enabled</h3><p className="text-red-700 mb-3">Firebase refused the connection.</p><button onClick={performAuth} disabled={authLoading} className="flex items-center gap-2 px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium">{authLoading ? 'Connecting...' : 'Retry Connection'} {!authLoading && <RefreshCw className="w-4 h-4" />}</button></div></div>}
+
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-200 mb-6 space-y-4">
+                    <div className="flex flex-col md:flex-row gap-4">
+                        <div className="relative flex-1">
+                        <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+                        <input type="text" placeholder="Search signs by number..." className="pl-9 pr-4 py-2 border border-gray-300 rounded-lg w-full focus:ring-2 focus:ring-blue-500 focus:border-blue-500" value={searchTerm} onChange={(e) => setSearchTerm(e.target.value)} />
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                        {hasRole('Admin') && selectedIds.size > 0 && (
+                            <button onClick={handleBulkDelete} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors shadow-sm">
+                                <Trash2 className="w-4 h-4" /> Delete ({selectedIds.size})
+                            </button>
+                        )}
+                        {hasRole('Admin') && (
+                            <button onClick={() => { setIsEditMode(false); setIsAddModalOpen(true); }} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors shadow-sm"><Plus className="w-4 h-4" /> Add Sign</button>
+                        )}
+                         <button onClick={() => setIsReportOpen(true)} className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors"><Printer className="w-4 h-4" /> Generate Report</button>
+                        </div>
+                    </div>
+
+                    <div className="flex flex-wrap gap-4 pt-2 border-t border-gray-100">
+                        <div className="flex items-center gap-2"><Filter className="w-4 h-4 text-gray-400" /> <span className="text-sm font-medium text-gray-600">Filters:</span></div>
+                        <select className="border border-gray-300 rounded-md py-1 px-2 text-sm bg-white focus:ring-2 focus:ring-blue-500" value={filterStation} onChange={(e) => setFilterStation(e.target.value)}>
+                            <option value="All">All Stations</option>
+                            {uniqueStations.filter(x => x !== 'All').map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <select className="border border-gray-300 rounded-md py-1 px-2 text-sm bg-white focus:ring-2 focus:ring-blue-500" value={filterLevel} onChange={(e) => setFilterLevel(e.target.value)}>
+                            <option value="All">All Levels</option>
+                            {uniqueLevels.filter(x => x !== 'All').map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <select className="border border-gray-300 rounded-md py-1 px-2 text-sm bg-white focus:ring-2 focus:ring-blue-500" value={filterType} onChange={(e) => setFilterType(e.target.value)}>
+                            <option value="All">All Types</option>
+                            {uniqueTypes.filter(x => x !== 'All').map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                        <select className="border border-gray-300 rounded-md py-1 px-2 text-sm bg-white focus:ring-2 focus:ring-blue-500" value={filterMounting} onChange={(e) => setFilterMounting(e.target.value)}>
+                            <option value="All">All Mountings</option>
+                            {uniqueMountings.filter(x => x !== 'All').map(s => <option key={s} value={s}>{s}</option>)}
+                        </select>
+                    </div>
+                    </div>
+
+                    {/* STATS OVERVIEW */}
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100"><p className="text-sm text-gray-500 font-medium">Total Signs</p><p className="text-2xl font-bold text-gray-800">{filteredSigns.length}</p></div>
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100"><p className="text-sm text-gray-500 font-medium">Pending</p><p className="text-2xl font-bold text-orange-600">{filteredSigns.filter(s => s.status === 'Pending').length}</p></div>
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100"><p className="text-sm text-gray-500 font-medium">In Production</p><p className="text-2xl font-bold text-blue-600">{filteredSigns.filter(s => s.status === 'In Production').length}</p></div>
+                    <div className="bg-white p-4 rounded-xl shadow-sm border border-gray-100"><p className="text-sm text-gray-500 font-medium">Completed</p><p className="text-2xl font-bold text-green-600">{filteredSigns.filter(s => s.status === 'Verified').length}</p></div>
+                    </div>
+
+                    {/* SIGNAGE LIST */}
+                    <div className="bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden">
+                    <div className="overflow-x-auto">
+                        <table className="min-w-full divide-y divide-gray-200">
+                        <thead className="bg-gray-50">
+                            <tr>
+                                {hasRole('Admin') && (
+                                    <th className="px-4 py-3 text-left w-10">
+                                        <input 
+                                            type="checkbox" 
+                                            className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                            checked={filteredSigns.length > 0 && selectedIds.size === filteredSigns.length}
+                                            onChange={toggleSelectAll}
+                                        />
+                                    </th>
+                                )}
+                                <SortableHeader label="Sign No" sortKey="signNo" />
+                                <SortableHeader label="Station" sortKey="station" />
+                                <SortableHeader label="Level" sortKey="level" />
+                                <SortableHeader label="Type" sortKey="type" />
+                                <SortableHeader label="W" sortKey="width" />
+                                <SortableHeader label="H" sortKey="height" />
+                                <SortableHeader label="Mount" sortKey="mounting" />
+                                <SortableHeader label="Faces" sortKey="faces" />
+                                <SortableHeader label="Light" sortKey="illuminated" />
+                                <SortableHeader label="Status" sortKey="status" />
+                                <th className="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">Action</th>
+                            </tr>
+                        </thead>
+                        <tbody className="bg-white divide-y divide-gray-200">
+                            {loading ? (<tr><td colSpan="12" className="px-6 py-12 text-center text-gray-500">Loading database...</td></tr>) : 
+                            sortedSigns.length === 0 ? (<tr><td colSpan="12" className="px-6 py-12 text-center text-gray-500">No signs found matching your filters.</td></tr>) : (
+                            sortedSigns.map((sign) => (
+                                <tr key={sign.id} className={`hover:bg-gray-50 transition-colors cursor-pointer ${selectedIds.has(sign.id) ? 'bg-blue-50' : ''}`} onClick={() => { setSelectedSign(sign); setIsModalOpen(true); }}>
+                                {hasRole('Admin') && (
+                                    <td className="px-4 py-3 w-10" onClick={(e) => e.stopPropagation()}>
+                                        <input 
+                                            type="checkbox" 
+                                            className="rounded border-gray-300 text-blue-600 focus:ring-blue-500"
+                                            checked={selectedIds.has(sign.id)}
+                                            onChange={() => toggleSelectOne(sign.id)}
+                                        />
+                                    </td>
+                                )}
+                                <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{sign.signNo}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-700">{sign.station}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.level}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.type}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.width}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.height}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.mounting}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.faces === 'Single Side' ? 'Single' : 'Double'}</td>
+                                <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{sign.illuminated === 'Illuminated' ? 'Yes' : 'No'}</td>
+                                <td className="px-4 py-3 whitespace-nowrap"><StatusBadge status={sign.status} /></td>
+                                <td className="px-4 py-3 whitespace-nowrap text-right text-sm font-medium" onClick={e => e.stopPropagation()}>
+                                    <div className="flex justify-end gap-2">
+                                        {hasRole('Admin') && (
+                                            <>
+                                                <button onClick={(e) => { e.stopPropagation(); openEditModal(sign); }} className="text-blue-600 hover:text-blue-900 p-1 rounded hover:bg-blue-50" title="Edit"><Edit2 className="w-4 h-4" /></button>
+                                                <button onClick={(e) => { e.stopPropagation(); handleDeleteSign(sign.id); }} className="text-red-600 hover:text-red-900 p-1 rounded hover:bg-red-50" title="Delete"><Trash2 className="w-4 h-4" /></button>
+                                            </>
+                                        )}
+                                        <button onClick={() => { setSelectedSign(sign); setIsModalOpen(true); }} className="text-gray-400 hover:text-gray-600 p-1"><ChevronRight className="w-4 h-4" /></button>
+                                    </div>
+                                </td>
+                                </tr>
+                            ))
+                            )}
+                        </tbody>
+                        </table>
+                    </div>
+                    </div>
+                </main>
+
+                {isAddModalOpen && (
+                    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 overflow-y-auto no-print">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-2xl max-h-[90vh] overflow-y-auto">
+                        <div className="p-6 border-b border-gray-100 flex justify-between items-center">
+                        <h2 className="text-xl font-bold text-gray-800">{isEditMode ? 'Edit Signage Details' : 'Add New Signage'}</h2>
+                        <button onClick={() => setIsAddModalOpen(false)} className="text-gray-400 hover:text-gray-600"><X className="w-6 h-6" /></button>
+                        </div>
+                        <form onSubmit={handleSignSubmit} className="p-6 space-y-4">
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                            <div><label className="block text-sm font-medium text-gray-700">Station</label><input required type="text" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.station} onChange={e => setNewSign({...newSign, station: e.target.value})} placeholder="e.g. Central Station" /></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Level</label><select className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.level} onChange={e => setNewSign({...newSign, level: e.target.value})}><option>Ground</option><option>Concourse</option><option>Platform 1</option><option>Platform 2</option></select></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Sign No.</label><input required type="text" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.signNo} onChange={e => setNewSign({...newSign, signNo: e.target.value})} placeholder="e.g. W-001" /></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Type</label><input required type="text" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.type} onChange={e => setNewSign({...newSign, type: e.target.value})} placeholder="e.g. Directional" /></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Width (mm)</label><input required type="number" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.width} onChange={e => setNewSign({...newSign, width: e.target.value})} /></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Height (mm)</label><input required type="number" className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.height} onChange={e => setNewSign({...newSign, height: e.target.value})} /></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Mounting</label><select className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.mounting} onChange={e => setNewSign({...newSign, mounting: e.target.value})}><option>Wall</option><option>Suspended</option><option>Cantilever</option><option>Floor Mounted</option><option>Post</option><option>Projected</option></select></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Faces</label><select className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.faces} onChange={e => setNewSign({...newSign, faces: e.target.value})}><option>Single Side</option><option>Double Side</option></select></div>
+                            <div><label className="block text-sm font-medium text-gray-700">Illumination</label><select className="mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 border p-2" value={newSign.illuminated} onChange={e => setNewSign({...newSign, illuminated: e.target.value})}><option value="Non-Illuminated">Non-Illuminated</option><option value="Illuminated">Illuminated</option></select></div>
+                        </div>
+                        <div className="pt-4 flex justify-end gap-2">
+                            <button type="button" onClick={() => setIsAddModalOpen(false)} className="px-4 py-2 text-sm font-medium text-gray-700 bg-gray-100 rounded-lg hover:bg-gray-200">Cancel</button>
+                            <button type="submit" className="px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-lg hover:bg-blue-700">{isEditMode ? 'Save Changes' : 'Create Sign'}</button>
+                        </div>
+                        </form>
+                    </div>
+                    </div>
+                )}
+
+                {isModalOpen && selectedSign && (
+                    <div className="fixed inset-0 bg-black/50 backdrop-blur-sm z-50 flex items-center justify-center p-4 no-print">
+                    <div className="bg-white rounded-xl shadow-xl w-full max-w-4xl max-h-[90vh] overflow-y-auto flex flex-col">
+                        <div className="p-6 border-b border-gray-100 flex justify-between items-start sticky top-0 bg-white z-10">
+                        <div><div className="flex items-center gap-3"><h2 className="text-2xl font-bold text-gray-900">{selectedSign.signNo}</h2><StatusBadge status={selectedSign.status} /></div><p className="text-gray-500">{selectedSign.station} • {selectedSign.level}</p></div>
+                        <button onClick={() => setIsModalOpen(false)} className="text-gray-400 hover:text-gray-600 bg-gray-100 p-2 rounded-full"><X className="w-5 h-5" /></button>
+                        </div>
+                        <div className="p-6 space-y-8 flex-1 overflow-y-auto">
+                        <div className="grid grid-cols-2 md:grid-cols-4 gap-6 bg-slate-50 p-4 rounded-lg">
+                            <div><p className="text-xs text-gray-500 uppercase font-semibold">Type</p><p className="text-sm font-medium text-gray-900">{selectedSign.type}</p></div>
+                            <div><p className="text-xs text-gray-500 uppercase font-semibold">Dimensions</p><p className="text-sm font-medium text-gray-900">{selectedSign.width} x {selectedSign.height} mm</p></div>
+                            <div><p className="text-xs text-gray-500 uppercase font-semibold">Mounting</p><p className="text-sm font-medium text-gray-900">{selectedSign.mounting}</p></div>
+                            <div><p className="text-xs text-gray-500 uppercase font-semibold">Illumination</p><p className="text-sm font-medium text-gray-900">{selectedSign.illuminated}</p></div>
+                        </div>
+                        <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
+                            <div className="space-y-4"><div className="flex items-center justify-between"><h3 className="text-lg font-semibold flex items-center gap-2"><FileText className="w-5 h-5 text-blue-500" /> Artwork</h3></div>{hasRole('Admin') && (<ImageUploader label="Upload Approved Artwork" path={`signs/${selectedSign.id}/artwork`} onUpload={(url) => handleImageUpload(selectedSign.id, 'artwork', url)} />)}{renderImageViewer(selectedSign.artwork, 'artwork')}</div>
+                            <div className="space-y-4">
+                                <div className="flex items-center justify-between"><h3 className="text-lg font-semibold flex items-center gap-2"><Users className="w-5 h-5 text-orange-500" /> Factory</h3></div>
+                                <div className="bg-orange-50 p-3 rounded-lg text-sm text-orange-800"><p>Supervisor: Select stage and upload photos.</p></div>
+                                {(hasRole('Factory') || hasRole('Admin')) && (
+                                    <ImageUploader 
+                                        label="Upload Factory Photo" 
+                                        path={`signs/${selectedSign.id}/factory`} 
+                                        stages={stages.factory}
+                                        onUpload={(url, stage) => handleImageUpload(selectedSign.id, 'factoryImages', url, stage)} 
+                                        disabled={hasRole('Factory') && !hasRole('Admin') && selectedSign.status !== 'Pending' && selectedSign.status !== 'In Production' && selectedSign.status !== 'Ready for Dispatch'} 
+                                    />
+                                )}
+                                {renderImageViewer(selectedSign.factoryImages, 'factoryImages')}
+                            </div>
+                            <div className="space-y-4">
+                                <div className="flex items-center justify-between"><h3 className="text-lg font-semibold flex items-center gap-2"><MapPin className="w-5 h-5 text-green-500" /> Site Install</h3></div>
+                                <div className="bg-green-50 p-3 rounded-lg text-sm text-green-800"><p>Installer: Select stage and upload photos.</p></div>
+                                {(hasRole('Site') || hasRole('Admin')) && (
+                                    <ImageUploader 
+                                        label="Upload Site Photo" 
+                                        path={`signs/${selectedSign.id}/site`} 
+                                        stages={stages.site}
+                                        onUpload={(url, stage) => handleImageUpload(selectedSign.id, 'siteImages', url, stage)} 
+                                        disabled={(hasRole('Site') && !hasRole('Admin') && selectedSign.status !== 'Ready for Dispatch' && selectedSign.status !== 'Installed')} 
+                                    />
+                                )}
+                                {renderImageViewer(selectedSign.siteImages, 'siteImages')}
+                            </div>
+                        </div>
+                        </div>
+                        <div className="p-4 border-t border-gray-100 bg-gray-50 flex justify-end"><button onClick={() => setIsModalOpen(false)} className="px-6 py-2 bg-white border border-gray-300 rounded-lg text-gray-700 hover:bg-gray-100 font-medium">Close</button></div>
+                    </div>
+                    </div>
+                )}
+                </div>
+            );
+        }
+
+        const root = createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
